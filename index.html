@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<title>استبدال النص — أداة ترجمة الكتب</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" crossorigin="anonymous"></script>
+<style>
+  :root{
+    --paper:#f6f1e7;
+    --paper-dim:#efe7d6;
+    --ink:#2b2620;
+    --ink-soft:#6b6154;
+    --line:#d8cdb6;
+    --accent:#a53d2f;
+    --accent-soft:#a53d2f22;
+    --ok:#3f6b4a;
+    --ok-soft:#3f6b4a22;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:'IBM Plex Sans Arabic', sans-serif;
+    background:var(--paper-dim);
+    color:var(--ink);
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+  }
+  header{
+    background:var(--paper);
+    border-bottom:1px solid var(--line);
+    padding:14px 16px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    position:sticky;
+    top:0;
+    z-index:20;
+  }
+  header h1{
+    font-family:'Amiri', serif;
+    font-size:19px;
+    font-weight:700;
+    margin:0;
+    color:var(--accent);
+  }
+  header .sub{
+    font-size:11px;
+    color:var(--ink-soft);
+    margin-top:2px;
+  }
+  .btn{
+    font-family:inherit;
+    border:1px solid var(--ink);
+    background:var(--ink);
+    color:var(--paper);
+    padding:9px 16px;
+    border-radius:8px;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    white-space:nowrap;
+  }
+  .btn:disabled{opacity:.35; cursor:not-allowed;}
+  .btn.ghost{background:transparent; color:var(--ink); border-color:var(--line);}
+  .btn.accent{background:var(--accent); border-color:var(--accent);}
+  .btn.ok{background:var(--ok); border-color:var(--ok);}
+  #upload-input{display:none;}
+
+  #empty-state{
+    flex:1;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:40px 24px;
+    text-align:center;
+  }
+  #empty-state .card{
+    max-width:380px;
+  }
+  #empty-state .icon{font-size:40px; margin-bottom:14px;}
+  #empty-state h2{font-family:'Amiri',serif; font-size:22px; margin:0 0 10px;}
+  #empty-state p{font-size:13.5px; color:var(--ink-soft); line-height:1.9; margin:0 0 20px;}
+
+  #workspace{display:none; flex:1; flex-direction:column;}
+
+  #pagebar{
+    background:var(--paper);
+    border-bottom:1px solid var(--line);
+    padding:8px 14px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    font-size:13px;
+    position:sticky;
+    top:65px;
+    z-index:15;
+  }
+  #pagebar .nav{display:flex; align-items:center; gap:8px;}
+  #pagebar button.icon{
+    width:32px;height:32px;border-radius:7px;border:1px solid var(--line);
+    background:var(--paper); font-size:15px; cursor:pointer; color:var(--ink);
+  }
+  #pagebar button.icon:disabled{opacity:.3;}
+  #progress-pill{
+    font-size:11.5px;
+    color:var(--ink-soft);
+    background:var(--paper-dim);
+    padding:4px 10px;
+    border-radius:20px;
+  }
+
+  #canvas-scroll{
+    flex:1;
+    overflow:auto;
+    display:flex;
+    justify-content:center;
+    padding:18px 10px 130px;
+    background:#e9e0cc;
+  }
+  #page-wrap{
+    position:relative;
+    box-shadow:0 6px 24px rgba(0,0,0,.18);
+    background:#fff;
+    line-height:0;
+  }
+  #page-wrap canvas{display:block; width:100%; height:auto;}
+  .block{
+    position:absolute;
+    border:1.5px dashed #3b6fd6;
+    background:#3b6fd61a;
+    cursor:pointer;
+  }
+  .block.done{
+    border-style:solid;
+    border-color:var(--ok);
+    background:var(--ok-soft);
+  }
+  .block.selected{
+    border-color:var(--accent);
+    background:var(--accent-soft);
+    border-style:solid;
+    box-shadow:0 0 0 2px var(--accent);
+  }
+  .block .tag{
+    position:absolute;
+    top:-9px; right:2px;
+    background:#3b6fd6;
+    color:#fff;
+    font-size:9px;
+    padding:1px 5px;
+    border-radius:5px;
+    line-height:1.4;
+  }
+  .block.done .tag{background:var(--ok);}
+
+  #editor{
+    position:fixed;
+    bottom:0; left:0; right:0;
+    background:var(--paper);
+    border-top:1px solid var(--line);
+    box-shadow:0 -8px 24px rgba(0,0,0,.15);
+    padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+    z-index:30;
+    max-height:62vh;
+    display:none;
+    flex-direction:column;
+    gap:8px;
+  }
+  #editor.open{display:flex;}
+  #editor .row{display:flex; justify-content:space-between; align-items:center;}
+  #editor label{font-size:11.5px; color:var(--ink-soft); font-weight:600;}
+  #orig-text{
+    font-size:13px;
+    color:var(--ink-soft);
+    background:var(--paper-dim);
+    border-radius:8px;
+    padding:9px 11px;
+    max-height:70px;
+    overflow:auto;
+    direction:ltr;
+    text-align:left;
+    font-family:sans-serif;
+  }
+  #ar-text{
+    font-family:'Amiri', serif;
+    font-size:17px;
+    line-height:1.7;
+    padding:10px 12px;
+    border-radius:8px;
+    border:1px solid var(--line);
+    resize:vertical;
+    min-height:70px;
+    direction:rtl;
+  }
+  #editor .actions{display:flex; gap:8px;}
+  #editor .actions .btn{flex:1;}
+
+  #export-bar{
+    position:fixed;
+    bottom:0; left:0; right:0;
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top, var(--paper) 70%, transparent);
+    display:flex;
+    justify-content:center;
+    z-index:10;
+  }
+  #export-bar.hidden{display:none;}
+  #status-msg{
+    position:fixed;
+    top:70px; left:50%; transform:translateX(-50%);
+    background:var(--ink); color:var(--paper);
+    padding:8px 16px; border-radius:8px; font-size:12.5px;
+    z-index:50; display:none;
+  }
+  #loading-overlay{
+    position:fixed; inset:0; background:rgba(43,38,32,.92);
+    z-index:100; display:none; align-items:center; justify-content:center;
+    flex-direction:column; gap:14px; color:var(--paper); text-align:center; padding:30px;
+  }
+  #loading-overlay.show{display:flex;}
+  .spinner{
+    width:38px; height:38px; border-radius:50%;
+    border:3px solid rgba(246,241,231,.25); border-top-color:var(--paper);
+    animation:spin 0.9s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg);}}
+  #loading-overlay .step{font-size:14px; font-weight:600;}
+  #loading-overlay .sub2{font-size:11.5px; color:#cfc6b5; max-width:280px;}
+  #loading-overlay .err{
+    background:#5a2a22; border:1px solid #a53d2f; border-radius:8px;
+    padding:12px; font-size:12px; max-width:320px; direction:ltr; text-align:left;
+    max-height:160px; overflow:auto; display:none; margin-top:6px;
+  }
+  #loading-overlay .close-err{display:none; margin-top:4px;}
+  #hint{
+    font-size:11px; color:var(--ink-soft); text-align:center; padding:6px 20px 0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>استبدال النص</h1>
+    <div class="sub">دوّس على أي فقرة، حط ترجمتك، وهتنحط مكان الإنجليزي</div>
+  </div>
+  <div style="display:flex; gap:8px;">
+    <input type="file" id="upload-input" accept="application/pdf,.pdf" style="position:fixed; top:-9999px; left:-9999px; width:1px; height:1px; opacity:0;">
+    <label class="btn ghost" for="upload-input" id="new-file-btn" style="display:none;">ملف جديد</label>
+    <label class="btn accent" for="upload-input" id="upload-btn">فتح PDF</label>
+  </div>
+</header>
+
+<div id="status-msg"></div>
+
+<div id="loading-overlay">
+  <div class="spinner" id="loading-spinner"></div>
+  <div class="step" id="loading-step">جاري التحميل...</div>
+  <div class="sub2" id="loading-sub">من فضلك استنى شوية ومتقفلش الصفحة</div>
+  <div class="err" id="loading-err"></div>
+  <button class="btn ghost close-err" id="loading-close">إغلاق</button>
+</div>
+
+<div id="empty-state">
+  <div class="card">
+    <div class="icon">📖</div>
+    <h2>ابدأ برفع الكتاب</h2>
+    <p>ارفع ملف PDF بالإنجليزي، هيتقسّم تلقائيًا لفقرات. دوّس على أي فقرة، الصق ترجمتك العربية، وهتحل مكان النص الأصلي بنفس المكان والحجم — والصور والتخطيط بيفضلوا زي ما هم.</p>
+    <label class="btn accent" for="upload-input" id="upload-btn-2">اختر ملف PDF</label>
+  </div>
+</div>
+
+<div id="workspace">
+  <div id="pagebar">
+    <div class="nav">
+      <button class="icon" id="prev-page">◀</button>
+      <span id="page-indicator">صفحة 1 / 1</span>
+      <button class="icon" id="next-page">▶</button>
+    </div>
+    <div id="progress-pill">0 / 0 فقرة</div>
+  </div>
+  <div id="canvas-scroll">
+    <div id="page-wrap">
+      <canvas id="pdf-canvas"></canvas>
+    </div>
+  </div>
+  <div id="hint">💡 نصيحة: خد النص الإنجليزي من فقرة، ترجمها في أي محادثة AI، وارجع الصقها هنا</div>
+</div>
+
+<div id="editor">
+  <div class="row">
+    <label>النص الأصلي</label>
+    <button class="btn ghost" id="close-editor" style="padding:4px 10px;">إغلاق ✕</button>
+  </div>
+  <div id="orig-text"></div>
+  <label>ترجمتك العربية</label>
+  <textarea id="ar-text" placeholder="ضع نصك هنا..."></textarea>
+  <div class="actions">
+    <button class="btn ghost" id="skip-block">تخطي</button>
+    <button class="btn ok" id="apply-block">استبدال ✓</button>
+  </div>
+</div>
+
+<div id="export-bar" class="hidden">
+  <button class="btn accent" id="export-btn" style="width:100%; max-width:420px; padding:13px;">تصدير الكتاب المترجم (PDF)</button>
+</div>
+
+<script>
+window.addEventListener('error', (e)=>{
+  try{
+    showLoadingError('حصل خطأ غير متوقع', (e.message||'') + ' | ' + (e.filename||'') + ':' + (e.lineno||''));
+  }catch(_){}
+});
+window.addEventListener('unhandledrejection', (e)=>{
+  try{
+    const r = e.reason;
+    showLoadingError('حصل خطأ غير متوقع', (r && r.message) ? r.message : String(r));
+  }catch(_){}
+});
+
+async function setupWorker(){
+  // Some sandboxed viewers block loading a Worker from a cross-origin URL directly.
+  // Fetching the script and running it via a blob: URL works around that restriction.
+  const workerUrl = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  try{
+    const resp = await fetch(workerUrl);
+    const code = await resp.text();
+    const blob = new Blob([code], {type:'application/javascript'});
+    pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+  }catch(err){
+    // fall back to direct URL if fetch itself is blocked
+    pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+  }
+}
+let workerReady = setupWorker();
+
+const uploadInput = document.getElementById('upload-input');
+const uploadBtn = document.getElementById('upload-btn');
+const uploadBtn2 = document.getElementById('upload-btn-2');
+const newFileBtn = document.getElementById('new-file-btn');
+const emptyState = document.getElementById('empty-state');
+const workspace = document.getElementById('workspace');
+const canvas = document.getElementById('pdf-canvas');
+const ctx = canvas.getContext('2d');
+const pageWrap = document.getElementById('page-wrap');
+const pageIndicator = document.getElementById('page-indicator');
+const prevBtn = document.getElementById('prev-page');
+const nextBtn = document.getElementById('next-page');
+const progressPill = document.getElementById('progress-pill');
+const editor = document.getElementById('editor');
+const origText = document.getElementById('orig-text');
+const arText = document.getElementById('ar-text');
+const applyBtn = document.getElementById('apply-block');
+const skipBtn = document.getElementById('skip-block');
+const closeEditorBtn = document.getElementById('close-editor');
+const exportBar = document.getElementById('export-bar');
+const exportBtn = document.getElementById('export-btn');
+const statusMsg = document.getElementById('status-msg');
+
+let pdfDoc = null;
+let currentPage = 1;
+let totalPages = 0;
+let pagesData = {};      // pageNum -> { blocks: [...], baseImage: dataURL (untouched render), viewport:{w,h at scale1} }
+let selectedBlockId = null;
+let storageKey = null;
+let renderScale = 2.2;
+
+const loadingOverlay = document.getElementById('loading-overlay');
+const loadingSpinner = document.getElementById('loading-spinner');
+const loadingStep = document.getElementById('loading-step');
+const loadingSub = document.getElementById('loading-sub');
+const loadingErr = document.getElementById('loading-err');
+const loadingClose = document.getElementById('loading-close');
+
+function showLoading(step, sub){
+  loadingOverlay.classList.add('show');
+  loadingSpinner.style.display = 'block';
+  loadingStep.textContent = step;
+  loadingSub.textContent = sub || '';
+  loadingErr.style.display = 'none';
+  loadingClose.style.display = 'none';
+}
+function hideLoading(){
+  loadingOverlay.classList.remove('show');
+}
+function showLoadingError(title, details){
+  loadingSpinner.style.display = 'none';
+  loadingStep.textContent = title;
+  loadingSub.textContent = 'ابعت الرسالة دي لكلود عشان يصلحها:';
+  loadingErr.textContent = details;
+  loadingErr.style.display = 'block';
+  loadingClose.style.display = 'inline-block';
+}
+loadingClose.addEventListener('click', hideLoading);
+
+if(typeof pdfjsLib === 'undefined'){
+  window.addEventListener('DOMContentLoaded', ()=>{
+    showLoadingError('مكتبة قراءة PDF ما تحمّلتش', 'pdfjsLib is undefined — the pdf.js script tag failed to load or execute (check network/CDN access).');
+  });
+}
+
+function showStatus(msg, ms=2500){
+  statusMsg.textContent = msg;
+  statusMsg.style.display = 'block';
+  clearTimeout(showStatus._t);
+  showStatus._t = setTimeout(()=>{ statusMsg.style.display='none'; }, ms);
+}
+
+uploadInput.addEventListener('change', async (e)=>{
+  const file = e.target.files[0];
+  e.target.value = ''; // allow re-selecting the same file next time
+  if(!file) return;
+  try{
+    await loadPdf(file);
+  }catch(err){
+    console.error(err);
+    showLoadingError('حصل خطأ أثناء فتح الملف', (err && err.message) ? err.message : String(err));
+  }
+});
+
+async function loadPdf(file){
+  showLoading('جاري تجهيز الأداة...', '');
+  await workerReady;
+  showLoading('جاري تحميل الملف...', file.name);
+  const arrayBuffer = await file.arrayBuffer();
+  showLoading('جاري تحليل الـ PDF...', 'بيتحسب عدد الصفحات والنصوص');
+  pdfDoc = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+  totalPages = pdfDoc.numPages;
+  storageKey = 'book:' + file.name.replace(/[^a-zA-Z0-9\u0600-\u06FF]/g,'_') + ':' + totalPages + ':' + file.size;
+  pagesData = {};
+  currentPage = 1;
+  emptyState.style.display = 'none';
+  workspace.style.display = 'flex';
+  exportBar.classList.remove('hidden');
+  newFileBtn.style.display = 'inline-block';
+  uploadBtn.style.display = 'none';
+  showLoading('جاري استرجاع تقدمك السابق (لو موجود)...', '');
+  await restoreProgress();
+  showLoading('جاري رسم الصفحة الأولى...', `الكتاب فيه ${totalPages} صفحة`);
+  await renderPage(currentPage);
+  hideLoading();
+  showStatus('تم التحميل ✓ — ' + totalPages + ' صفحة', 2000);
+}
+
+async function restoreProgress(){
+  try{
+    const raw = localStorage.getItem(storageKey);
+    if(raw){
+      const saved = JSON.parse(raw);
+      pagesData._savedReplacements = saved; // pageNum -> {blockIndex: arabicText}
+    }
+  }catch(err){
+    pagesData._savedReplacements = null;
+  }
+}
+
+async function saveProgress(){
+  try{
+    const out = {};
+    for(const pn in pagesData){
+      if(pn === '_savedReplacements') continue;
+      const pd = pagesData[pn];
+      if(!pd || !pd.blocks) continue;
+      const repl = {};
+      pd.blocks.forEach((b,i)=>{ if(b.replaced) repl[i]=b.arabic; });
+      if(Object.keys(repl).length) out[pn]=repl;
+    }
+    localStorage.setItem(storageKey, JSON.stringify(out));
+  }catch(err){ /* best-effort, ignore — e.g. storage full or blocked */ }
+}
+
+// ---- grouping pdf.js text items into paragraph blocks ----
+async function extractBlocks(page, viewport){
+  const tc = await page.getTextContent();
+  const items = tc.items.filter(it => it.str && it.str.trim() !== '');
+  const runs = items.map(it=>{
+    const tx = pdfjsLib.Util.transform(viewport.transform, it.transform);
+    const fontHeight = Math.hypot(tx[2], tx[3]) || 10;
+    const x = tx[4];
+    const yBase = tx[5];
+    const w = (it.width || 0) * viewport.scale;
+    return {
+      str: it.str,
+      x0: x, x1: x + w,
+      yTop: yBase - fontHeight * 0.92,
+      yBottom: yBase + fontHeight * 0.28,
+      fontHeight
+    };
+  }).filter(r => isFinite(r.x0) && isFinite(r.yTop));
+
+  runs.sort((a,b)=> (a.yTop - b.yTop) || (a.x0 - b.x0));
+
+  // group into lines
+  const lines = [];
+  let curLine = null;
+  for(const r of runs){
+    if(curLine && Math.abs(r.yTop - curLine.yTop) < curLine.fontHeight * 0.6){
+      curLine.runs.push(r);
+      curLine.yTop = Math.min(curLine.yTop, r.yTop);
+      curLine.yBottom = Math.max(curLine.yBottom, r.yBottom);
+      curLine.x0 = Math.min(curLine.x0, r.x0);
+      curLine.x1 = Math.max(curLine.x1, r.x1);
+      curLine.fontHeight = Math.max(curLine.fontHeight, r.fontHeight);
+    } else {
+      curLine = {runs:[r], yTop:r.yTop, yBottom:r.yBottom, x0:r.x0, x1:r.x1, fontHeight:r.fontHeight};
+      lines.push(curLine);
+    }
+  }
+  lines.forEach(l => l.runs.sort((a,b)=>a.x0-b.x0));
+  lines.sort((a,b)=>a.yTop-b.yTop);
+
+  // group lines into paragraph blocks
+  const blocks = [];
+  let cur = null;
+  for(const line of lines){
+    const text = line.runs.map(r=>r.str).join(' ').replace(/\s+/g,' ').trim();
+    if(!text) continue;
+    const gapOk = cur && (line.yTop - cur.yBottom) < cur.fontHeight * 1.5;
+    const sizeOk = cur && Math.abs(line.fontHeight - cur.fontHeight) < cur.fontHeight * 0.35;
+    if(cur && gapOk && sizeOk){
+      cur.text += ' ' + text;
+      cur.yBottom = Math.max(cur.yBottom, line.yBottom);
+      cur.x0 = Math.min(cur.x0, line.x0);
+      cur.x1 = Math.max(cur.x1, line.x1);
+    } else {
+      cur = {text, yTop:line.yTop, yBottom:line.yBottom, x0:line.x0, x1:line.x1, fontHeight:line.fontHeight};
+      blocks.push(cur);
+    }
+  }
+
+  return blocks.map((b,i)=>({
+    id: 'b'+i,
+    text: b.text,
+    xFrac: b.x0 / viewport.width,
+    yFrac: b.yTop / viewport.height,
+    wFrac: (b.x1-b.x0) / viewport.width,
+    hFrac: (b.yBottom-b.yTop) / viewport.height,
+    fontHeight: b.fontHeight,
+    replaced:false,
+    arabic:''
+  }));
+}
+
+async function renderPage(num){
+  const page = await pdfDoc.getPage(num);
+  const viewport = page.getViewport({scale: renderScale});
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+
+  let pd = pagesData[num];
+  if(!pd){
+    await page.render({canvasContext: ctx, viewport}).promise;
+    const baseImage = canvas.toDataURL('image/png');
+    const blocks = await extractBlocks(page, viewport);
+    // apply saved replacements from storage, if any
+    const saved = pagesData._savedReplacements;
+    if(saved && saved[num]){
+      Object.keys(saved[num]).forEach(idx=>{
+        if(blocks[idx]){ blocks[idx].arabic = saved[num][idx]; blocks[idx].replaced = true; }
+      });
+    }
+    pd = {baseImage, blocks, vpWidth: viewport.width, vpHeight: viewport.height, pageWidthPt: viewport.width/renderScale, pageHeightPt: viewport.height/renderScale};
+    pagesData[num] = pd;
+    // draw any restored replacements onto the canvas now
+    for(const b of blocks){ if(b.replaced) drawBlockText(b); }
+  } else {
+    await redrawFromBase(pd);
+  }
+
+  pageIndicator.textContent = `صفحة ${num} / ${totalPages}`;
+  prevBtn.disabled = num<=1;
+  nextBtn.disabled = num>=totalPages;
+  renderBlockOverlays(pd);
+  updateProgressPill(pd);
+  closeEditor();
+}
+
+async function redrawFromBase(pd){
+  const img = new Image();
+  await new Promise(res=>{ img.onload=res; img.src = pd.baseImage; });
+  canvas.width = pd.vpWidth;
+  canvas.height = pd.vpHeight;
+  ctx.drawImage(img,0,0);
+  for(const b of pd.blocks){ if(b.replaced) drawBlockText(b); }
+}
+
+function renderBlockOverlays(pd){
+  document.querySelectorAll('.block').forEach(el=>el.remove());
+  pd.blocks.forEach((b, idx)=>{
+    const div = document.createElement('div');
+    div.className = 'block' + (b.replaced?' done':'') + (selectedBlockId===b.id?' selected':'');
+    div.style.left = (b.xFrac*100)+'%';
+    div.style.top = (b.yFrac*100)+'%';
+    div.style.width = (b.wFrac*100)+'%';
+    div.style.height = (b.hFrac*100)+'%';
+    const tag = document.createElement('span');
+    tag.className='tag';
+    tag.textContent = (idx+1);
+    div.appendChild(tag);
+    div.addEventListener('click', ()=>selectBlock(pd, b));
+    pageWrap.appendChild(div);
+  });
+}
+
+function updateProgressPill(pd){
+  const done = pd.blocks.filter(b=>b.replaced).length;
+  progressPill.textContent = `${done} / ${pd.blocks.length} فقرة`;
+}
+
+function selectBlock(pd, block){
+  selectedBlockId = block.id;
+  origText.textContent = block.text;
+  arText.value = block.arabic || '';
+  editor.classList.add('open');
+  renderBlockOverlays(pd);
+  setTimeout(()=>arText.focus(), 150);
+}
+
+function closeEditor(){
+  selectedBlockId = null;
+  editor.classList.remove('open');
+}
+closeEditorBtn.addEventListener('click', closeEditor);
+skipBtn.addEventListener('click', closeEditor);
+
+applyBtn.addEventListener('click', async ()=>{
+  if(!selectedBlockId) return;
+  const pd = pagesData[currentPage];
+  const block = pd.blocks.find(b=>b.id===selectedBlockId);
+  const val = arText.value.trim();
+  if(!val){ showStatus('اكتب أو الصق الترجمة الأول'); return; }
+  block.arabic = val;
+  block.replaced = true;
+  await redrawFromBase(pd);
+  renderBlockOverlays(pd);
+  updateProgressPill(pd);
+  closeEditor();
+  saveProgress();
+  // auto-jump to next unreplaced block for a fast workflow
+  const next = pd.blocks.find(b=>!b.replaced);
+  if(next){
+    setTimeout(()=>selectBlock(pd,next), 350);
+  } else {
+    showStatus('كل فقرات الصفحة دي خلصت ✓');
+  }
+});
+
+function fitAndDrawText(text, xFrac, yFrac, wFrac, hFrac, baseFontHeight){
+  const boxX = xFrac * canvas.width;
+  const boxY = yFrac * canvas.height;
+  const boxW = wFrac * canvas.width;
+  const boxH = hFrac * canvas.height;
+  const pad = boxH * 0.08;
+
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(boxX - 2, boxY - 2, boxW + 4, boxH + 4);
+
+  let size = Math.max(baseFontHeight * renderScale, 10);
+  const maxSize = size * 1.9;
+  const minSize = 7;
+  let lines = [];
+  size = maxSize;
+
+  function wrapAtSize(fontSize){
+    ctx.font = `${fontSize}px 'Amiri', serif`;
+    const words = text.split(' ');
+    const out = [];
+    let line = '';
+    for(const w of words){
+      const test = line ? line + ' ' + w : w;
+      if(ctx.measureText(test).width > boxW - pad*2 && line){
+        out.push(line);
+        line = w;
+      } else {
+        line = test;
+      }
+    }
+    if(line) out.push(line);
+    return out;
+  }
+
+  while(size > minSize){
+    lines = wrapAtSize(size);
+    const totalH = lines.length * size * 1.28;
+    if(totalH <= boxH + boxH*0.6 || size <= minSize+1) break; // allow a bit of overflow before shrinking further
+    size -= 1;
+  }
+
+  ctx.fillStyle = '#1a1a1a';
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  const lineHeight = size * 1.3;
+  let ty = boxY + pad + size;
+  const rightX = boxX + boxW - pad;
+  for(const l of lines){
+    ctx.fillText(l, rightX, ty, boxW - pad*2);
+    ty += lineHeight;
+  }
+  ctx.restore();
+}
+
+function drawBlockText(block){
+  fitAndDrawText(block.arabic, block.xFrac, block.yFrac, block.wFrac, block.hFrac, block.fontHeight);
+}
+
+prevBtn.addEventListener('click', ()=>{ if(currentPage>1){ currentPage--; renderPage(currentPage); }});
+nextBtn.addEventListener('click', ()=>{ if(currentPage<totalPages){ currentPage++; renderPage(currentPage); }});
+
+exportBtn.addEventListener('click', async ()=>{
+  if(!pdfDoc) return;
+  exportBtn.disabled = true;
+  exportBtn.textContent = 'جاري التصدير...';
+  try{
+    const { jsPDF } = window.jspdf;
+    let doc = null;
+    for(let n=1; n<=totalPages; n++){
+      showStatus(`جاري تجهيز صفحة ${n} / ${totalPages}...`, 60000);
+      if(!pagesData[n]){
+        const page = await pdfDoc.getPage(n);
+        const viewport = page.getViewport({scale: renderScale});
+        const tmpCanvas = document.createElement('canvas');
+        tmpCanvas.width = viewport.width; tmpCanvas.height = viewport.height;
+        await page.render({canvasContext: tmpCanvas.getContext('2d'), viewport}).promise;
+        const baseImage = tmpCanvas.toDataURL('image/png');
+        const blocks = await extractBlocks(page, viewport);
+        pagesData[n] = {baseImage, blocks, vpWidth: viewport.width, vpHeight: viewport.height, pageWidthPt: viewport.width/renderScale, pageHeightPt: viewport.height/renderScale};
+      }
+      const pd = pagesData[n];
+      // render this page's final (with replacements) onto an offscreen canvas
+      const off = document.createElement('canvas');
+      off.width = pd.vpWidth; off.height = pd.vpHeight;
+      const offCtx = off.getContext('2d');
+      const img = new Image();
+      await new Promise(res=>{ img.onload=res; img.src=pd.baseImage; });
+      offCtx.drawImage(img,0,0);
+      for(const b of pd.blocks){ if(b.replaced) drawBlockTextOn(offCtx, off, b); }
+
+      const imgData = off.toDataURL('image/jpeg', 0.93);
+      const pw = pd.pageWidthPt, ph = pd.pageHeightPt;
+      if(!doc){
+        doc = new jsPDF({unit:'pt', format:[pw,ph]});
+      } else {
+        doc.addPage([pw,ph]);
+      }
+      doc.addImage(imgData, 'JPEG', 0, 0, pw, ph);
+    }
+    doc.save('الكتاب_مترجم.pdf');
+    showStatus('تم التصدير ✓', 2000);
+  }catch(err){
+    console.error(err);
+    showStatus('حصل خطأ في التصدير، جرب تاني');
+  }
+  exportBtn.disabled = false;
+  exportBtn.textContent = 'تصدير الكتاب المترجم (PDF)';
+});
+
+// export-safe variant of fitAndDrawText that draws on an arbitrary ctx/canvas
+function drawBlockTextOn(dctx, dcanvas, block){
+  const xFrac=block.xFrac, yFrac=block.yFrac, wFrac=block.wFrac, hFrac=block.hFrac, baseFontHeight=block.fontHeight, text=block.arabic;
+  const boxX = xFrac * dcanvas.width;
+  const boxY = yFrac * dcanvas.height;
+  const boxW = wFrac * dcanvas.width;
+  const boxH = hFrac * dcanvas.height;
+  const pad = boxH * 0.08;
+  dctx.save();
+  dctx.fillStyle = '#ffffff';
+  dctx.fillRect(boxX-2, boxY-2, boxW+4, boxH+4);
+  let size = Math.max(baseFontHeight * renderScale, 10);
+  let lines = [];
+  size = size * 1.9;
+  const minSize = 7;
+  function wrapAtSize(fontSize){
+    dctx.font = `${fontSize}px 'Amiri', serif`;
+    const words = text.split(' ');
+    const out = [];
+    let line='';
+    for(const w of words){
+      const test = line? line+' '+w : w;
+      if(dctx.measureText(test).width > boxW - pad*2 && line){ out.push(line); line=w; }
+      else line=test;
+    }
+    if(line) out.push(line);
+    return out;
+  }
+  while(size > minSize){
+    lines = wrapAtSize(size);
+    const totalH = lines.length * size * 1.28;
+    if(totalH <= boxH + boxH*0.6 || size <= minSize+1) break;
+    size -= 1;
+  }
+  dctx.fillStyle = '#1a1a1a';
+  dctx.direction='rtl';
+  dctx.textAlign='right';
+  dctx.textBaseline='alphabetic';
+  const lineHeight = size*1.3;
+  let ty = boxY + pad + size;
+  const rightX = boxX + boxW - pad;
+  for(const l of lines){ dctx.fillText(l, rightX, ty, boxW-pad*2); ty += lineHeight; }
+  dctx.restore();
+}
+</script>
+</body>
+</html>
